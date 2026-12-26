@@ -1,7 +1,7 @@
 use crate::operation_popovers::colour_picker_body;
 use crate::{StencilApp, live_number, operations, panels};
 use craft_ui::choice::Checkbox;
-use craft_ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft_ui::contract::{Bind, Gap, LeastWidth, Props as _, Show as _, ShowContainer as _};
 use craft_ui::dialog::Dialog;
 use craft_ui::display::{Divider, Shade, Text};
 use craft_ui::layout_components::{Row, Stack};
@@ -70,6 +70,130 @@ impl StencilApp {
         );
         let focus_unsupported = crate::machine_catalog::focus_unsupported(self.send.model);
         let mut open = self.profile_edit_open || self.profile_edit.is_some();
+        let mut fields = |ui: &mut egui::Ui| {
+            Row::new().show(ui, |ui, _| {
+                let _ = Text::new(crate::i18n::t("Runs as")).show(ui);
+                let _ = DetailText::new(
+                    "(i)",
+                    crate::i18n::t("The tool and strategy this profile applies to operations."),
+                )
+                .shade(Shade::Muted)
+                .show(ui);
+                let _ = Text::new(operations::profile_pair_label(&profile)).show(ui);
+            });
+            let number = |ui: &mut egui::Ui,
+                          label: &str,
+                          help: &str,
+                          value: &mut f64,
+                          range: std::ops::RangeInclusive<f64>,
+                          unit: &str,
+                          unsupported: Option<&str>| {
+                // The tooltip leads with why the field is off, then says what it is.
+                let details = match unsupported {
+                    Some(why) => format!("{why} {}", crate::i18n::t(help)),
+                    None => crate::i18n::t(help),
+                };
+                Row::new().show(ui, |ui, _| {
+                    Stack::new().width(LeastWidth::SideMenu).show(ui, |ui, _| {
+                        Row::new().show(ui, |ui, _| {
+                            let _ = Text::new(label.to_owned()).show(ui);
+                            let _ = DetailText::new("(i)", details.clone())
+                                .shade(Shade::Muted)
+                                .show(ui);
+                        });
+                    });
+                    let (shown, range, unit, per) = panels::in_display(*value, range.clone(), unit);
+                    let edit = NumberField::new(label.to_owned(), Bind::given(Some(shown)))
+                        .id_salt(("profile", label))
+                        .range(range)
+                        .max_decimals(3)
+                        .unit(panels::unit_text(unit))
+                        .enabled(unsupported.is_none())
+                        .show(ui);
+                    if let Some(v) = live_number(&edit.events) {
+                        *value = v / per;
+                    }
+                });
+            };
+            number(
+                ui,
+                "Power",
+                "Laser power as a percentage of the machine maximum.",
+                &mut draft.0.power,
+                0.0..=100.0,
+                "{n}%",
+                None,
+            );
+            number(
+                ui,
+                "Speed",
+                "Feed rate in mm/min. Lower speeds deposit more energy.",
+                &mut draft.0.speed_mm_per_min,
+                0.0..=100_000.0,
+                "{n} mm/min",
+                None,
+            );
+            Row::new().show(ui, |ui, _| {
+                Stack::new().width(LeastWidth::SideMenu).show(ui, |ui, _| {
+                    Row::new().show(ui, |ui, _| {
+                        let _ = Text::new("Passes").show(ui);
+                        let _ = DetailText::new(
+                            "(i)",
+                            crate::i18n::t("How many times the operation runs."),
+                        )
+                        .shade(Shade::Muted)
+                        .show(ui);
+                    });
+                });
+                let edit = NumberField::new("Passes", Bind::given(Some(draft.0.passes as f64)))
+                    .id_salt(("profile", "Passes"))
+                    .range(1.0..=100.0)
+                    .max_decimals(0)
+                    .show(ui);
+                if let Some(v) = live_number(&edit.events) {
+                    draft.0.passes = v.round().max(1.0) as u32;
+                }
+            });
+            let _ = Text::new("For G-code, 0% power and 1 pass use the export defaults.")
+                .shade(Shade::Muted)
+                .show(ui);
+            number(
+                ui,
+                "Focus",
+                "Focus offset in mm. Negative moves the lens closer to the work.",
+                &mut draft.0.focus_mm,
+                -100.0..=100.0,
+                "{n} mm",
+                focus_unsupported.as_deref(),
+            );
+            // Kerf compensates a contour; a swept area or a raster has no contour to
+            // compensate.
+            let swept = matches!(
+                draft.0.strategy.unwrap_or_else(|| profile.kind.strategy()),
+                stencilcraft_doc::Strategy::Fill | stencilcraft_doc::Strategy::Raster
+            );
+            if !swept {
+                number(
+                    ui,
+                    "Kerf",
+                    "Material width removed by the cut, used for kerf compensation.",
+                    &mut draft.0.kerf_mm,
+                    0.0..=10.0,
+                    "{n} mm",
+                    None,
+                );
+            }
+            // The strategy's own parameters, exactly as the operation popover shows them:
+            // strictly after the scalar fields, which share their editable names.
+            Divider::horizontal().show(ui);
+            let _ = crate::operation_popovers::strategy_parameters(ui, &mut draft.0, profile.kind);
+            let linked_text = if linked.len() == 1 {
+                "Affects 1 linked operation.".to_string()
+            } else {
+                format!("Affects {} linked operations.", linked.len())
+            };
+            let _ = Text::new(linked_text).shade(Shade::Muted).show(ui);
+        };
         let shown = Dialog::new(format!("Profile: {}", profile.name))
             .id_salt(("profile-settings", index))
             .opened(Bind::bound(&mut open))
@@ -84,143 +208,15 @@ impl StencilApp {
                         .label("Don't ask again")
                         .id_salt("profile-dont-ask-again")
                         .show(ui);
-                    ui.add_space(8.0);
                 }
             })
             .show(ui, |ui, _| {
-                ui.set_min_width(460.0);
-                Row::new().show(ui, |ui, _| {
-                    let _ = Text::new(crate::i18n::t("Runs as")).show(ui);
-                    let _ = DetailText::new(
-                        "(i)",
-                        crate::i18n::t("The tool and strategy this profile applies to operations."),
-                    )
-                    .shade(Shade::Muted)
-                    .show(ui);
-                    let _ = Text::new(operations::profile_pair_label(&profile)).show(ui);
-                });
-                ui.add_space(8.0);
-                let number = |ui: &mut egui::Ui,
-                              label: &str,
-                              help: &str,
-                              value: &mut f64,
-                              range: std::ops::RangeInclusive<f64>,
-                              unit: &str,
-                              unsupported: Option<&str>| {
-                    // The tooltip leads with why the field is off, then says what it is.
-                    let details = match unsupported {
-                        Some(why) => format!("{why} {}", crate::i18n::t(help)),
-                        None => crate::i18n::t(help),
-                    };
-                    Row::new().show(ui, |ui, _| {
-                        Stack::new()
-                            .width(craft_ui::contract::LeastWidth::SideMenu)
-                            .show(ui, |ui, _| {
-                                Row::new().show(ui, |ui, _| {
-                                    let _ = Text::new(label.to_owned()).show(ui);
-                                    let _ = DetailText::new("(i)", details.clone())
-                                        .shade(Shade::Muted)
-                                        .show(ui);
-                                });
-                            });
-                        let (shown, range, unit, per) =
-                            panels::in_display(*value, range.clone(), unit);
-                        let edit = NumberField::new(label.to_owned(), Bind::given(Some(shown)))
-                            .id_salt(("profile", label))
-                            .range(range)
-                            .max_decimals(3)
-                            .unit(panels::unit_text(unit))
-                            .enabled(unsupported.is_none())
-                            .show(ui);
-                        if let Some(v) = live_number(&edit.events) {
-                            *value = v / per;
-                        }
+                Stack::new()
+                    .least_width(LeastWidth::Dialog)
+                    .gap(Gap::Stack)
+                    .show(ui, |ui, _| {
+                        fields(ui);
                     });
-                };
-                number(
-                    ui,
-                    "Power",
-                    "Laser power as a percentage of the machine maximum.",
-                    &mut draft.0.power,
-                    0.0..=100.0,
-                    "{n}%",
-                    None,
-                );
-                number(
-                    ui,
-                    "Speed",
-                    "Feed rate in mm/min. Lower speeds deposit more energy.",
-                    &mut draft.0.speed_mm_per_min,
-                    0.0..=100_000.0,
-                    "{n} mm/min",
-                    None,
-                );
-                Row::new().show(ui, |ui, _| {
-                    Stack::new()
-                        .width(craft_ui::contract::LeastWidth::SideMenu)
-                        .show(ui, |ui, _| {
-                            Row::new().show(ui, |ui, _| {
-                                let _ = Text::new("Passes").show(ui);
-                                let _ = DetailText::new(
-                                    "(i)",
-                                    crate::i18n::t("How many times the operation runs."),
-                                )
-                                .shade(Shade::Muted)
-                                .show(ui);
-                            });
-                        });
-                    let edit = NumberField::new("Passes", Bind::given(Some(draft.0.passes as f64)))
-                        .id_salt(("profile", "Passes"))
-                        .range(1.0..=100.0)
-                        .max_decimals(0)
-                        .show(ui);
-                    if let Some(v) = live_number(&edit.events) {
-                        draft.0.passes = v.round().max(1.0) as u32;
-                    }
-                });
-                let _ = Text::new("For G-code, 0% power and 1 pass use the export defaults.")
-                    .shade(Shade::Muted)
-                    .show(ui);
-                number(
-                    ui,
-                    "Focus",
-                    "Focus offset in mm. Negative moves the lens closer to the work.",
-                    &mut draft.0.focus_mm,
-                    -100.0..=100.0,
-                    "{n} mm",
-                    focus_unsupported.as_deref(),
-                );
-                // Kerf compensates a contour; a swept area or a raster has no contour to
-                // compensate.
-                let swept = matches!(
-                    draft.0.strategy.unwrap_or_else(|| profile.kind.strategy()),
-                    stencilcraft_doc::Strategy::Fill | stencilcraft_doc::Strategy::Raster
-                );
-                if !swept {
-                    number(
-                        ui,
-                        "Kerf",
-                        "Material width removed by the cut, used for kerf compensation.",
-                        &mut draft.0.kerf_mm,
-                        0.0..=10.0,
-                        "{n} mm",
-                        None,
-                    );
-                }
-                // The strategy's own parameters, exactly as the operation popover shows them:
-                // strictly after the scalar fields, which share their editable names.
-                ui.add_space(4.0);
-                Divider::horizontal().show(ui);
-                ui.add_space(4.0);
-                let _ =
-                    crate::operation_popovers::strategy_parameters(ui, &mut draft.0, profile.kind);
-                ui.add_space(4.0);
-                let linked_text = if linked.len() == 1 {
-                    "Affects 1 linked operation.".to_string()
-                } else {
-                    format!("Affects {} linked operations.", linked.len())
-                };
-                let _ = Text::new(linked_text).shade(Shade::Muted).show(ui);
             });
         let apply = shown.output.picked == Some(0);
         let cancel = shown.output.picked == Some(1) || shown.output.closed.is_some() || !open;
