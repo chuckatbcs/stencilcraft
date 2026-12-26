@@ -544,12 +544,13 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let body = r#"{"id":1,"method":"doc.save","params":{"path":"/tmp/x"}}"#;
-        write!(
-            stream,
+        // The server can reject the first line before a streaming formatter
+        // finishes writing the headers. Queue the entire small request together.
+        let request = format!(
             "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}\n",
             body.len()
-        )
-        .unwrap();
+        );
+        stream.write_all(request.as_bytes()).unwrap();
         let mut sink = String::new();
         let _ = BufReader::new(stream).read_line(&mut sink);
         assert!(jobs.try_recv().is_none());
