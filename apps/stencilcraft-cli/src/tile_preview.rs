@@ -111,7 +111,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     let svg =
         stencilcraft_svg::export_tile_preview(&pieces, &TilePreviewOptions { columns, scale })
             .map_err(|e| e.to_string())?;
-    std::fs::write(&output, svg).map_err(|e| format!("{output}: {e}"))?;
+    stencilcraft_import::write_export(&output, svg).map_err(|e| format!("{output}: {e}"))?;
     println!(
         "previewed {} sheets on one preview page: {output}",
         pieces.len()

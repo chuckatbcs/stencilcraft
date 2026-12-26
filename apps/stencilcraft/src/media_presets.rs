@@ -365,7 +365,7 @@ impl StencilApp {
         };
         let written = serde_json::to_string_pretty(&sizes)
             .ok()
-            .and_then(|json| std::fs::write(&path, json).ok());
+            .and_then(|json| stencilcraft_import::write_export(&path, json).ok());
         self.status = match written {
             Some(()) => i18n::fill(
                 "exported {count} size(s) to {path}",

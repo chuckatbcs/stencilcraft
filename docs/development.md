@@ -179,6 +179,17 @@ into `x, y`). `flow` may also be `{"kind": "on-path", "path": <a path, as a shap
 
 ## Exports
 
+Desktop, CLI and MCP file exports use `craft-atomic` to stage each file in its
+destination folder and rename it into place. Choose a folder where the process can
+create and replace files. Write access to the old file alone is insufficient.
+Other hard links to the old file keep its previous contents. Each tile or print
+sheet is saved independently, so earlier sheets can remain if a later one fails.
+
+Unconfined Unix exports can still write directly to an existing pipe or character
+device. Confined sessions require regular files. Windows reserved device names
+such as `CON` and `NUL` are refused by the checked writer. Use a regular output
+filename instead.
+
 - **SVG**: one `<g>` per layer, `data-kind` records cut/engrave, viewBox in millimetres.
 - **DXF**: ASCII R2000 subset, `LWPOLYLINE` entities in modelspace, `$INSUNITS` = mm.
 - **G-code**: `G21`/`G90` modality, one subpath at a time (`G0` travel, `G1` cut with a

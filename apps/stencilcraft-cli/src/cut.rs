@@ -340,7 +340,8 @@ pub fn run(req: &CutRequest, doc: &Document) -> Result<Vec<String>, CutError> {
     let (program, media, job, caps) = encode(req, doc)?;
     let mut out = header(&program, &media, &caps, &job);
     if let Some(path) = &req.out {
-        std::fs::write(path, program.to_stream()).map_err(|e| user(format!("{path}: {e}")))?;
+        stencilcraft_import::write_export(path, program.to_stream())
+            .map_err(|e| user(format!("{path}: {e}")))?;
         out.push(format!(
             "wrote {} bytes to {path}",
             program.to_stream().len()

@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "StencilCraft file import: SVG, DXF, HP-GL, CDR/CMX, PDF, EPS/AI vectors and raster images into a document"
 
 [dependencies]
+craft-atomic = { workspace = true }
 craft-cdr = { workspace = true }
 craft-file-import = { workspace = true }
 craft-plotter = { workspace = true }

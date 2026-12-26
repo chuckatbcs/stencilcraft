@@ -109,10 +109,9 @@ impl StencilApp {
         else {
             return;
         };
-        self.status = match self
-            .export_bytes(kind)
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
-        {
+        self.status = match self.export_bytes(kind).and_then(|bytes| {
+            stencilcraft_import::write_export(&path, bytes).map_err(|e| e.to_string())
+        }) {
             Ok(()) => format!("exported {} to {}", kind.label(), path.display()),
             Err(e) => format!("{} export failed: {e}", kind.label()),
         };
@@ -226,10 +225,9 @@ impl StencilApp {
             .and_then(std::ffi::OsStr::to_str)
             .map(str::to_ascii_lowercase)
             .unwrap_or_else(|| "svg".to_string());
-        self.status = match self
-            .export_selection_bytes(&ext)
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
-        {
+        self.status = match self.export_selection_bytes(&ext).and_then(|bytes| {
+            stencilcraft_import::write_export(&path, bytes).map_err(|e| e.to_string())
+        }) {
             Ok(()) => format!("exported the selection to {}", path.display()),
             Err(e) => format!("selection export failed: {e}"),
         };
@@ -376,6 +374,45 @@ mod tests {
         assert_eq!(stencilcraft_doc::load_from(&original).unwrap(), saved);
         assert!(app.engine.undo());
         assert!(!app.is_modified());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn scripted_exports_replace_files_without_changing_the_document() {
+        use crate::TopMenuAction;
+        use crate::pickers::{Pick, Picker};
+        let dir = std::env::temp_dir().join(format!("sc-menu-export-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut app = StencilApp::new(None);
+        app.run_command(Command::ShapeAddRect {
+            x: 10.0,
+            y: 10.0,
+            width: 20.0,
+            height: 20.0,
+        });
+        let original = app.engine.doc.clone();
+        app.set_selection([original.shapes().next().unwrap().id]);
+        let paths =
+            ["page.pdf", "selection.svg", "page.svg", "page.dxf"].map(|name| dir.join(name));
+        for path in &paths {
+            std::fs::write(path, b"old").unwrap();
+        }
+        app.picker = Picker::scripted(paths.iter().cloned().map(Pick::Path));
+        app.export_dialog(ExportKind::Pdf);
+        app.export_selection_dialog();
+        app.handle_menu_action(TopMenuAction::ExportSvg);
+        app.handle_menu_action(TopMenuAction::ExportDxf);
+        assert!(std::fs::read(&paths[0]).unwrap().starts_with(b"%PDF"));
+        for path in &paths[1..3] {
+            assert!(std::fs::read_to_string(path).unwrap().contains("<svg"));
+        }
+        assert!(
+            std::fs::read_to_string(&paths[3])
+                .unwrap()
+                .contains("SECTION")
+        );
+        assert_eq!(app.engine.doc, original);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

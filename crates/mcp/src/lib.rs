@@ -50,6 +50,26 @@ impl Default for Session {
     }
 }
 
+/// On case-insensitive volumes craft-atomic can report the existing entry's
+/// spelling. Only accept that variation for the same file, never a link.
+fn stored_spelling(expected: &std::path::Path, target: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if expected.parent() == target.parent()
+            && expected
+                .as_os_str()
+                .eq_ignore_ascii_case(target.as_os_str())
+            && let (Ok(a), Ok(b)) = (expected.symlink_metadata(), target.symlink_metadata())
+        {
+            return a.is_file() && b.is_file() && (a.dev(), a.ino()) == (b.dev(), b.ino());
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (expected, target);
+    false
+}
+
 impl Session {
     pub fn new() -> Self {
         Self {
@@ -104,6 +124,27 @@ impl Session {
             Some(roots) => roots.write_path(requested),
             None => Ok(requested.to_string()),
         }
+    }
+
+    /// Confined output paths already have canonical parents. A later change to
+    /// the resolved destination must not redirect the export.
+    fn write_export(&self, path: &str, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+        let Some(roots) = &self.roots else {
+            return stencilcraft_import::write_export(path, bytes);
+        };
+        let expected = std::path::Path::new(path);
+        stencilcraft_import::write_export_checked(expected, bytes.as_ref(), |target| {
+            if target.starts_with(roots.write_root())
+                && (target == expected || stored_spelling(expected, target))
+            {
+                Ok(())
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "export destination changed",
+                ))
+            }
+        })
     }
 
     /// Params with every path replaced by its confined form, or an error when one escapes.
@@ -457,7 +498,7 @@ impl Session {
                     }
                     _ => return Err(ProtocolError::Bad("artwork must be a boolean".into())),
                 };
-                std::fs::write(&path, text)
+                self.write_export(&path, text)
                     .map_err(|e| ProtocolError::Bad(format!("{path}: {e}")))?;
                 Ok(serde_json::json!({ "path": path }))
             }
@@ -468,7 +509,7 @@ impl Session {
                         .map_err(|e| ProtocolError::Bad(e.to_string()))?;
                 let text = stencilcraft_import::write_document(&working, "dxf", 300.0)
                     .map_err(|e| ProtocolError::Bad(e.to_string()))?;
-                std::fs::write(&path, text)
+                self.write_export(&path, text)
                     .map_err(|e| ProtocolError::Bad(format!("{path}: {e}")))?;
                 Ok(serde_json::json!({ "path": path }))
             }
@@ -480,7 +521,7 @@ impl Session {
                         .map_err(|e| ProtocolError::Bad(e.to_string()))?;
                 let report = stencilcraft_gcode::export_report(&working, &settings)
                     .map_err(|e| ProtocolError::Bad(e.to_string()))?;
-                std::fs::write(&path, report.text)
+                self.write_export(&path, report.text)
                     .map_err(|e| ProtocolError::Bad(format!("{path}: {e}")))?;
                 Ok(serde_json::json!({ "path": path, "warnings": report.warnings }))
             }
@@ -522,7 +563,7 @@ impl Session {
                 for (piece, tile_path) in pieces.iter().zip(tile_paths) {
                     let text = stencilcraft_import::write_document(piece, "svg", 300.0)
                         .map_err(|e| ProtocolError::Bad(e.to_string()))?;
-                    std::fs::write(&tile_path, text)
+                    self.write_export(&tile_path, text)
                         .map_err(|e| ProtocolError::Bad(format!("{tile_path}: {e}")))?;
                 }
                 let warnings: Vec<String> = if scope == stencilcraft_tiling::TileScope::Page {
@@ -590,13 +631,13 @@ impl Session {
                     Some(warning) => ProtocolError::Bad(format!("{e}; {warning}")),
                     None => ProtocolError::Bad(e.to_string()),
                 })?;
-                std::fs::write(&path, text)
+                self.write_export(&path, text)
                     .map_err(|e| ProtocolError::Bad(format!("{path}: {e}")))?;
                 Ok(serde_json::json!({ "path": path, "tiles": pieces.len(), "warnings": warnings }))
             }
             "machines.list" => Ok(machines_json()),
             "machine.capabilities" => machine_capabilities(params),
-            "machine.dry_run" => machine_dry_run(&self.engine.doc, params),
+            "machine.dry_run" => machine_dry_run(self, params),
             "import.file" => {
                 let path = str_param(params, "path")?;
                 let mut options = stencilcraft_import::ImportOptions {
@@ -648,7 +689,7 @@ impl Session {
                 let path = str_param(params, "path")?;
                 let bytes = stencilcraft_import::write_document(&self.engine.doc, "pdf", 300.0)
                     .map_err(|e| ProtocolError::Bad(e.to_string()))?;
-                std::fs::write(&path, bytes)
+                self.write_export(&path, bytes)
                     .map_err(|e| ProtocolError::Bad(format!("{path}: {e}")))?;
                 Ok(serde_json::json!({ "path": path }))
             }
@@ -661,7 +702,7 @@ impl Session {
                 let ext = path.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
                 let bytes = stencilcraft_import::write_document(&self.engine.doc, ext, dpi)
                     .map_err(|e| ProtocolError::Bad(e.to_string()))?;
-                std::fs::write(&path, bytes)
+                self.write_export(&path, bytes)
                     .map_err(|e| ProtocolError::Bad(format!("{path}: {e}")))?;
                 Ok(serde_json::json!({ "path": path, "dpi": dpi }))
             }
@@ -708,7 +749,7 @@ impl Session {
             "pdf" => {
                 let pdf = stencilcraft_layout::sheets_to_pdf(&sheets)
                     .map_err(|e| ProtocolError::Bad(e.to_string()))?;
-                std::fs::write(&path, pdf)
+                self.write_export(&path, pdf)
                     .map_err(|e| ProtocolError::Bad(format!("{path}: {e}")))?;
                 written.push(path.clone());
             }
@@ -728,7 +769,7 @@ impl Session {
                 for (sheet, file) in sheets.iter().zip(targets) {
                     let png = stencilcraft_layout::sheet_to_png(sheet, dpi)
                         .map_err(|e| ProtocolError::Bad(e.to_string()))?;
-                    std::fs::write(&file, png)
+                    self.write_export(&file, png)
                         .map_err(|e| ProtocolError::Bad(format!("{file}: {e}")))?;
                     written.push(file);
                 }
@@ -2034,10 +2075,11 @@ const DRY_RUN_LINES: usize = 5000;
 /// `machine.dry_run`: validate and encode the document for a model. Like every
 /// `machine.*` method it never sends; `hardware.cut` and `stencilcraft-cli cut --device` do.
 fn machine_dry_run(
-    doc: &stencilcraft_doc::Document,
+    session: &Session,
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, ProtocolError> {
     use stencilcraft_machine as m;
+    let doc = &session.engine.doc;
     let bad = |e: String| ProtocolError::Bad(format!("machine.dry_run: {e}"));
     let id = str_param(params, "model")?;
     let caps = m::DeviceRegistry::builtin()
@@ -2189,7 +2231,9 @@ fn machine_dry_run(
     let stream = program.to_stream();
     let written = match params.get("path").and_then(serde_json::Value::as_str) {
         Some(path) => {
-            std::fs::write(path, &stream).map_err(|e| bad(format!("{path}: {e}")))?;
+            session
+                .write_export(path, &stream)
+                .map_err(|e| bad(format!("{path}: {e}")))?;
             Some(path.to_string())
         }
         None => None,
@@ -2874,6 +2918,100 @@ mod tests {
     fn ok(session: &mut Session, request: serde_json::Value) -> bool {
         let reply = session.handle_line(&request.to_string()).unwrap().unwrap();
         reply.contains("\"ok\":true")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stored_spelling_requires_a_matching_file_in_the_same_folder() {
+        let (_, base) = confined_session("spelling-identity");
+        let original = base.join("write/Report.svg");
+        let alternate = base.join("write/report.svg");
+        std::fs::write(&original, b"original").unwrap();
+        if !alternate.exists() {
+            std::fs::write(&alternate, b"different").unwrap();
+            assert!(!stored_spelling(&original, &alternate));
+            std::fs::remove_file(&alternate).unwrap();
+            std::fs::hard_link(&original, &alternate).unwrap();
+        }
+        assert!(stored_spelling(&original, &alternate));
+        let other = base.join("outside/report.svg");
+        std::fs::hard_link(&original, &other).unwrap();
+        assert!(!stored_spelling(&original, &other));
+        assert!(!stored_spelling(&original, &base.join("write/other.svg")));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn confined_vector_exports_publish_the_requested_files() {
+        let (mut session, base) = confined_session("vector-outputs");
+        session
+            .engine
+            .run(Command::ShapeAddRect {
+                x: 10.0,
+                y: 10.0,
+                width: 20.0,
+                height: 20.0,
+            })
+            .unwrap();
+        for (method, path, output, marker) in [
+            ("export.dxf", "drawing.dxf", "drawing.dxf", "SECTION"),
+            ("tile.run", "sheet", "sheet-00.svg", "<svg"),
+            ("tile.preview", "preview.svg", "preview.svg", "<svg"),
+        ] {
+            let request = serde_json::json!({"id": 1, "method": method,
+                "params": {"path": path, "sheet_w": 100.0, "sheet_h": 100.0}});
+            assert!(ok(&mut session, request), "{method}");
+            let text = std::fs::read_to_string(base.join("write").join(output)).unwrap();
+            assert!(text.contains(marker), "{method}");
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn confined_export_respects_the_volumes_case_rules() {
+        let (session, base) = confined_session("stored-spelling");
+        let original = base.join("write/Report.svg");
+        std::fs::write(&original, b"old").unwrap();
+        let requested = session.write_path("report.svg").unwrap();
+        let same_entry = std::path::Path::new(&requested).exists();
+        session.write_export(&requested, b"new").unwrap();
+        assert_eq!(std::fs::read(&requested).unwrap(), b"new");
+        assert_eq!(
+            std::fs::read(original).unwrap(),
+            if same_entry { b"new" } else { b"old" }
+        );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn confined_export_refuses_a_redirect_after_path_validation() {
+        let (session, base) = confined_session("changed-output");
+        let path = session.write_path("output.svg").unwrap();
+        let original = base.join("outside/original.svg");
+        std::fs::write(&original, b"keep").unwrap();
+        std::os::unix::fs::symlink(&original, &path).unwrap();
+        assert!(session.write_export(&path, b"new").is_err());
+        assert_eq!(std::fs::read(original).unwrap(), b"keep");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn confined_export_replaces_only_the_requested_directory_entry() {
+        let (mut session, base) = confined_session("replace-entry");
+        let original = base.join("outside/original.svg");
+        let output = base.join("write/export.svg");
+        std::fs::write(&original, b"keep").unwrap();
+        std::fs::hard_link(&original, &output).unwrap();
+        assert!(ok(
+            &mut session,
+            serde_json::json!({
+                "id": 1, "method": "export.svg", "params": {"path": "export.svg", "artwork": true}
+            })
+        ));
+        assert!(std::fs::read_to_string(output).unwrap().contains("<svg"));
+        assert_eq!(std::fs::read(original).unwrap(), b"keep");
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]

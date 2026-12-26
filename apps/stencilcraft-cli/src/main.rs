@@ -385,7 +385,8 @@ fn print_cut_command(args: &[String]) -> Result<(), String> {
     let output = output.ok_or("print-cut: --out SHEET.svg is required")?;
     let doc = load_document(&input)?;
     let svg = stencilcraft_svg::export_print_and_cut(&doc).map_err(|error| error.to_string())?;
-    std::fs::write(&output, svg).map_err(|error| format!("{output}: {error}"))?;
+    stencilcraft_import::write_export(&output, svg)
+        .map_err(|error| format!("{output}: {error}"))?;
     println!("wrote printable registration sheet: {output}");
     Ok(())
 }

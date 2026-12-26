@@ -5974,7 +5974,7 @@ impl StencilApp {
                             });
                     match result {
                         Ok(svg) => {
-                            if let Err(e) = std::fs::write(&path, svg) {
+                            if let Err(e) = stencilcraft_import::write_export(&path, svg) {
                                 self.status = format!("export failed: {e}");
                             } else {
                                 self.status = format!("exported SVG to {}", path.display());
@@ -5989,7 +5989,7 @@ impl StencilApp {
                 if let Some(path) = self.picker.save(&[("SVG", &["svg"])], "print_and_cut.svg") {
                     match self.print_sheet_svg() {
                         Ok(svg) => {
-                            if let Err(e) = std::fs::write(&path, svg) {
+                            if let Err(e) = stencilcraft_import::write_export(&path, svg) {
                                 self.status = format!("export failed: {e}");
                             } else {
                                 self.status =
@@ -6012,7 +6012,7 @@ impl StencilApp {
                             });
                     match result {
                         Ok(dxf) => {
-                            if let Err(e) = std::fs::write(&path, dxf) {
+                            if let Err(e) = stencilcraft_import::write_export(&path, dxf) {
                                 self.status = format!("export failed: {e}");
                             } else {
                                 self.status = format!("exported DXF to {}", path.display());
@@ -6030,7 +6030,7 @@ impl StencilApp {
                 {
                     match export_gcode_text(&self.engine.doc, &desktop_gcode_settings()) {
                         Ok(report) => {
-                            if let Err(e) = std::fs::write(&path, report.text) {
+                            if let Err(e) = stencilcraft_import::write_export(&path, report.text) {
                                 self.status = format!("export failed: {e}");
                             } else {
                                 self.status = export_status(
@@ -10102,7 +10102,8 @@ fn request_screenshot(ctx: &egui::Context, path: String, job: control::Job) {
                 craft_raster_codecs::common::encode_for_path(&path, &img)
                     .map_err(|e| format!("screenshot: {path}: {e}"))
                     .and_then(|bytes| {
-                        std::fs::write(&path, bytes).map_err(|e| format!("screenshot: {path}: {e}"))
+                        stencilcraft_import::write_export(&path, bytes)
+                            .map_err(|e| format!("screenshot: {path}: {e}"))
                     })
             });
         let reply = match saved {
