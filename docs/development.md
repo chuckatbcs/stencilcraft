@@ -54,7 +54,10 @@ Use `craft_ui::runtime::cursor` for tool and drag cursors, `runtime::frame`
 for in-frame repaints and `ClipboardHandle` for clipboard writes. Give workers
 a `craft_host::Wake` from `framework::root_wake` before leaving the UI thread.
 The workspace Clippy check enforces the method list in `clippy.toml`, including
-stock controls, row layouts and direct runtime calls.
+stock controls, row layouts and direct runtime calls. Use `Row` and `Stack` with
+`Gap`, `Pad` and `LeastWidth` roles for spacing and sizing so dialogs follow the
+selected theme and density. Check the pinned craft-libs revision for an existing
+component before adding a local one.
 
 Use `ContentPainterCx::with_draw` for lines, handles, text and textures. The
 renderer can pass batches of document paths and meshes through `data_shapes`
