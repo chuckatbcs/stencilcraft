@@ -296,7 +296,7 @@ impl StencilApp {
                 });
             match export_res {
                 Ok(bytes) => {
-                    if let Err(e) = std::fs::write(&path, bytes) {
+                    if let Err(e) = stencilcraft_import::write_export(&path, bytes) {
                         self.status = format!("export failed: {e}");
                     } else {
                         self.status = format!("exported {label} to {}", path.display());

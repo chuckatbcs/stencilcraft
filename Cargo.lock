@@ -7155,6 +7155,7 @@ dependencies = [
 name = "stencilcraft-import"
 version = "0.1.1"
 dependencies = [
+ "craft-atomic",
  "craft-cdr",
  "craft-dxf",
  "craft-file-import",

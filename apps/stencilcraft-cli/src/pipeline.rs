@@ -149,7 +149,7 @@ pub fn run_pipeline(
                     .map(|line| sanitize_line(&line)),
             );
         }
-        std::fs::write(&rendered.final_name, &rendered.bytes)
+        stencilcraft_import::write_export(&rendered.final_name, &rendered.bytes)
             .map_err(|e| PipelineError::User(format!("{}: {e}", rendered.final_name)))?;
         return Ok(PipelineOutput {
             lines,
@@ -171,7 +171,7 @@ pub fn run_pipeline(
         let tile_name = format!("{}-{i:02}.svg", tiling.prefix);
         let text = stencilcraft_import::write_document(piece, "svg", 300.0)
             .map_err(|e| PipelineError::User(e.to_string()))?;
-        std::fs::write(&tile_name, text)
+        stencilcraft_import::write_export(&tile_name, text)
             .map_err(|e| PipelineError::User(format!("{tile_name}: {e}")))?;
         reports.push(format!(
             "tile {i}: {tile_name} ({} × {} mm, {} shapes)",

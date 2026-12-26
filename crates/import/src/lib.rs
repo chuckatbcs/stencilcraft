@@ -53,7 +53,9 @@ fn ensure_operation(doc: &mut Document, name: &str, style: CutStyle, color: Opti
     id
 }
 
-pub use handlers::{FORMAT_CAPABILITIES, FormatCapabilities, write_document};
+pub use handlers::{
+    FORMAT_CAPABILITIES, FormatCapabilities, write_document, write_export, write_export_checked,
+};
 pub use render::{RenderFormat, render, render_document};
 
 #[derive(Debug, thiserror::Error)]

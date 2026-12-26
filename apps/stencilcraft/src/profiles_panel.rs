@@ -499,7 +499,7 @@ impl StencilApp {
         let importable = exportable(&self.prefs.profiles);
         let written = serde_json::to_string_pretty(&importable)
             .ok()
-            .and_then(|json| std::fs::write(&path, json).ok());
+            .and_then(|json| stencilcraft_import::write_export(&path, json).ok());
         self.status = match written {
             Some(()) => {
                 let mut status = format!(

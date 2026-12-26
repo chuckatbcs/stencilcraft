@@ -9,6 +9,54 @@ pub use craft_file_import::{
     CAPABILITIES as FORMAT_CAPABILITIES, Capability as FormatCapabilities,
 };
 
+/// Publish one complete export. A sheet set is still a sequence of separate files.
+pub fn write_export(
+    path: impl AsRef<std::path::Path>,
+    bytes: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
+    let path = path.as_ref();
+    // Existing Unix output streams (for example a CLI pipeline) cannot be
+    // replaced by rename. Keep writing to the open endpoint without creating it.
+    #[cfg(unix)]
+    if let Ok(meta) = path.metadata() {
+        use std::os::unix::fs::FileTypeExt as _;
+        if meta.file_type().is_fifo() || meta.file_type().is_char_device() {
+            use std::io::Write as _;
+            return std::fs::OpenOptions::new()
+                .write(true)
+                .open(path)?
+                .write_all(bytes.as_ref());
+        }
+    }
+    write_export_checked(path, bytes.as_ref(), |_| Ok(()))
+}
+
+/// Craft checks the resolved destination before staging and again before replacement.
+/// Only regular files are export targets. Never rename a file over a device or pipe.
+pub fn write_export_checked(
+    path: &std::path::Path,
+    bytes: &[u8],
+    check: impl Fn(&std::path::Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, Write as _};
+    craft_atomic::atomic_write_checked(
+        path,
+        |file| file.write_all(bytes),
+        |target| {
+            check(target)?;
+            match std::fs::symlink_metadata(target) {
+                Ok(meta) if meta.is_file() => Ok(()),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+                Ok(_) => Err(Error::new(
+                    ErrorKind::InvalidInput,
+                    "export requires a regular file",
+                )),
+            }
+        },
+    )
+}
+
 /// Serialize a Stencil document through the shared writer registry.
 ///
 /// The adapter owns the product-specific document-to-scene mapping; format

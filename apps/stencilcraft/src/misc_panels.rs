@@ -1062,7 +1062,7 @@ impl StencilApp {
                     let write_res = stencilcraft_import::write_document(sheet_doc, "svg", 300.0)
                         .map_err(|e| e.to_string())
                         .and_then(|svg| {
-                            std::fs::write(&out_file, svg)
+                            stencilcraft_import::write_export(&out_file, svg)
                                 .map_err(|e| format!("{}: {e}", out_file.display()))
                         });
                     match write_res {
@@ -1081,7 +1081,7 @@ impl StencilApp {
                     &stencilcraft_svg::TilePreviewOptions::default(),
                 )
                 .and_then(|svg| {
-                    std::fs::write(&preview_path, svg).map_err(|e| {
+                    stencilcraft_import::write_export(&preview_path, svg).map_err(|e| {
                         stencilcraft_svg::SvgError::Write(format!(
                             "{}: {e}",
                             preview_path.display()

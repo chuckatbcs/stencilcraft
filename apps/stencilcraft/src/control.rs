@@ -457,7 +457,8 @@ fn no_frame_answer(request: Option<&serde_json::Value>, snapshot: &Mutex<Documen
             craft_raster_codecs::common::encode_for_path(path, &img)
                 .map_err(|e| format!("screenshot: {path}: {e}"))
                 .and_then(|bytes| {
-                    std::fs::write(path, bytes).map_err(|e| format!("screenshot: {path}: {e}"))
+                    stencilcraft_import::write_export(path, bytes)
+                        .map_err(|e| format!("screenshot: {path}: {e}"))
                 })
                 .map(|()| size)
         });

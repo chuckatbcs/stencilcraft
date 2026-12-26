@@ -109,10 +109,9 @@ impl StencilApp {
         else {
             return;
         };
-        self.status = match self
-            .export_bytes(kind)
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
-        {
+        self.status = match self.export_bytes(kind).and_then(|bytes| {
+            stencilcraft_import::write_export(&path, bytes).map_err(|e| e.to_string())
+        }) {
             Ok(()) => format!("exported {} to {}", kind.label(), path.display()),
             Err(e) => format!("{} export failed: {e}", kind.label()),
         };
@@ -226,10 +225,9 @@ impl StencilApp {
             .and_then(std::ffi::OsStr::to_str)
             .map(str::to_ascii_lowercase)
             .unwrap_or_else(|| "svg".to_string());
-        self.status = match self
-            .export_selection_bytes(&ext)
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
-        {
+        self.status = match self.export_selection_bytes(&ext).and_then(|bytes| {
+            stencilcraft_import::write_export(&path, bytes).map_err(|e| e.to_string())
+        }) {
             Ok(()) => format!("exported the selection to {}", path.display()),
             Err(e) => format!("selection export failed: {e}"),
         };
