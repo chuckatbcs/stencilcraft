@@ -377,6 +377,45 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn scripted_exports_replace_files_without_changing_the_document() {
+        use crate::TopMenuAction;
+        use crate::pickers::{Pick, Picker};
+        let dir = std::env::temp_dir().join(format!("sc-menu-export-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut app = StencilApp::new(None);
+        app.run_command(Command::ShapeAddRect {
+            x: 10.0,
+            y: 10.0,
+            width: 20.0,
+            height: 20.0,
+        });
+        let original = app.engine.doc.clone();
+        app.set_selection([original.shapes().next().unwrap().id]);
+        let paths =
+            ["page.pdf", "selection.svg", "page.svg", "page.dxf"].map(|name| dir.join(name));
+        for path in &paths {
+            std::fs::write(path, b"old").unwrap();
+        }
+        app.picker = Picker::scripted(paths.iter().cloned().map(Pick::Path));
+        app.export_dialog(ExportKind::Pdf);
+        app.export_selection_dialog();
+        app.handle_menu_action(TopMenuAction::ExportSvg);
+        app.handle_menu_action(TopMenuAction::ExportDxf);
+        assert!(std::fs::read(&paths[0]).unwrap().starts_with(b"%PDF"));
+        for path in &paths[1..3] {
+            assert!(std::fs::read_to_string(path).unwrap().contains("<svg"));
+        }
+        assert!(
+            std::fs::read_to_string(&paths[3])
+                .unwrap()
+                .contains("SECTION")
+        );
+        assert_eq!(app.engine.doc, original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn exports_and_selection_copy() {
         let mut app = StencilApp::new(None);

@@ -273,6 +273,16 @@ fn layer_name(name: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn stream_export_keeps_the_device_and_checked_exports_refuse_it() {
+        use std::os::unix::fs::FileTypeExt as _;
+        let null = std::path::Path::new("/dev/null");
+        write_export(null, b"stream").unwrap();
+        assert!(write_export_checked(null, b"data", |_| Ok(())).is_err());
+        assert!(null.metadata().unwrap().file_type().is_char_device());
+    }
+
     #[test]
     fn shared_registry_writes_and_reads() {
         assert!(FORMAT_CAPABILITIES.iter().any(|capability| {

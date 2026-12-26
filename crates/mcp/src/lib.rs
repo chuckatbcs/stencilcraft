@@ -2920,6 +2920,53 @@ mod tests {
         reply.contains("\"ok\":true")
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn stored_spelling_requires_a_matching_file_in_the_same_folder() {
+        let (_, base) = confined_session("spelling-identity");
+        let original = base.join("write/Report.svg");
+        let alternate = base.join("write/report.svg");
+        std::fs::write(&original, b"original").unwrap();
+        if !alternate.exists() {
+            std::fs::write(&alternate, b"different").unwrap();
+            assert!(!stored_spelling(&original, &alternate));
+            std::fs::remove_file(&alternate).unwrap();
+            std::fs::hard_link(&original, &alternate).unwrap();
+        }
+        assert!(stored_spelling(&original, &alternate));
+        let other = base.join("outside/report.svg");
+        std::fs::hard_link(&original, &other).unwrap();
+        assert!(!stored_spelling(&original, &other));
+        assert!(!stored_spelling(&original, &base.join("write/other.svg")));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn confined_vector_exports_publish_the_requested_files() {
+        let (mut session, base) = confined_session("vector-outputs");
+        session
+            .engine
+            .run(Command::ShapeAddRect {
+                x: 10.0,
+                y: 10.0,
+                width: 20.0,
+                height: 20.0,
+            })
+            .unwrap();
+        for (method, path, output, marker) in [
+            ("export.dxf", "drawing.dxf", "drawing.dxf", "SECTION"),
+            ("tile.run", "sheet", "sheet-00.svg", "<svg"),
+            ("tile.preview", "preview.svg", "preview.svg", "<svg"),
+        ] {
+            let request = serde_json::json!({"id": 1, "method": method,
+                "params": {"path": path, "sheet_w": 100.0, "sheet_h": 100.0}});
+            assert!(ok(&mut session, request), "{method}");
+            let text = std::fs::read_to_string(base.join("write").join(output)).unwrap();
+            assert!(text.contains(marker), "{method}");
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
     #[test]
     fn confined_export_respects_the_volumes_case_rules() {
         let (session, base) = confined_session("stored-spelling");
