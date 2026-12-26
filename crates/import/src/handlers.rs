@@ -9,7 +9,8 @@ pub use craft_file_import::{
     CAPABILITIES as FORMAT_CAPABILITIES, Capability as FormatCapabilities,
 };
 
-/// Publish one complete export. A sheet set is still a sequence of separate files.
+/// Publish one complete export. The folder must allow staging and renaming.
+/// Other hard links retain the previous contents. Sheets are replaced individually.
 pub fn write_export(
     path: impl AsRef<std::path::Path>,
     bytes: impl AsRef<[u8]>,

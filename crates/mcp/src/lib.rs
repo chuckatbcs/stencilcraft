@@ -50,6 +50,26 @@ impl Default for Session {
     }
 }
 
+/// On case-insensitive volumes craft-atomic can report the existing entry's
+/// spelling. Only accept that variation for the same file, never a link.
+fn stored_spelling(expected: &std::path::Path, target: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if expected.parent() == target.parent()
+            && expected
+                .as_os_str()
+                .eq_ignore_ascii_case(target.as_os_str())
+            && let (Ok(a), Ok(b)) = (expected.symlink_metadata(), target.symlink_metadata())
+        {
+            return a.is_file() && b.is_file() && (a.dev(), a.ino()) == (b.dev(), b.ino());
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (expected, target);
+    false
+}
+
 impl Session {
     pub fn new() -> Self {
         Self {
@@ -114,7 +134,9 @@ impl Session {
         };
         let expected = std::path::Path::new(path);
         stencilcraft_import::write_export_checked(expected, bytes.as_ref(), |target| {
-            if target == expected && target.starts_with(roots.write_root()) {
+            if target.starts_with(roots.write_root())
+                && (target == expected || stored_spelling(expected, target))
+            {
                 Ok(())
             } else {
                 Err(std::io::Error::new(
@@ -2896,6 +2918,22 @@ mod tests {
     fn ok(session: &mut Session, request: serde_json::Value) -> bool {
         let reply = session.handle_line(&request.to_string()).unwrap().unwrap();
         reply.contains("\"ok\":true")
+    }
+
+    #[test]
+    fn confined_export_respects_the_volumes_case_rules() {
+        let (session, base) = confined_session("stored-spelling");
+        let original = base.join("write/Report.svg");
+        std::fs::write(&original, b"old").unwrap();
+        let requested = session.write_path("report.svg").unwrap();
+        let same_entry = std::path::Path::new(&requested).exists();
+        session.write_export(&requested, b"new").unwrap();
+        assert_eq!(std::fs::read(&requested).unwrap(), b"new");
+        assert_eq!(
+            std::fs::read(original).unwrap(),
+            if same_entry { b"new" } else { b"old" }
+        );
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[cfg(unix)]
